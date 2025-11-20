@@ -27,7 +27,7 @@ ENV/
 env/
 
 # Data files
-calisthenics_spots.json
+#calisthenics_spots.json
 missing_ids.txt
 
 # IDE
