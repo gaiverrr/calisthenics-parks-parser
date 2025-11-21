@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a Python-based scraper and offline viewer for calisthenics workout spots from calisthenics-parks.com. The project consists of two main scripts that work together: a parallel fetcher for downloading spot data and an offline viewer for browsing the data.
+This is a Python-based scraper and offline viewer for calisthenics workout spots from calisthenics-parks.com. The project uses a multi-stage pipeline to collect comprehensive spot data (basic info, details, images) with parallel processing for efficiency.
 
 ## Setup
 
@@ -17,8 +17,65 @@ The project uses a virtual environment located in `.venv/`.
 
 ## Main Scripts
 
-### fetch_by_ids_parallel.py
-Parallel scraper that fetches spot data by ID from calisthenics-parks.com.
+The project uses a multi-stage pipeline for data collection:
+
+### 1. fetch_all_spots.py
+Fetches basic spot data from the API endpoint using pagination.
+
+**Usage:**
+```bash
+python3 fetch_all_spots.py
+```
+
+**Purpose:** Initial data collection from API (id, basic location, title)
+**Output:** Creates JSON file with basic spot data
+
+### 2. enhance_spot_details.py
+Scrapes individual spot pages to add detailed information.
+
+**Usage:**
+```bash
+python3 enhance_spot_details.py
+```
+
+**Key options:**
+- `-w/--workers`: Number of parallel workers (default: 5)
+- `-d/--delay`: Delay between requests per worker (default: 0.2s)
+
+**Purpose:** Enriches spots with lat, lon, address, equipment, disciplines, features
+**Architecture:** Same parallel pattern as fetch_by_ids_parallel.py
+
+### 3. fetch_images.py
+Extracts image URLs from spot pages.
+
+**Usage:**
+```bash
+python3 fetch_images.py
+```
+
+**Key options:**
+- `-w/--workers`: Number of parallel workers (default: 5)
+- `-d/--delay`: Delay between requests per worker (default: 0.2s)
+
+**Purpose:** Adds image URLs to spots without them
+**Details:** Extracts from `<div id="links">` on individual spot pages
+
+### 4. retry_failed_images.py
+Retries image fetching for spots that failed or timed out.
+
+**Usage:**
+```bash
+python3 retry_failed_images.py
+```
+
+**Key options:**
+- `-w/--workers`: Number of parallel workers (default: 3, conservative)
+- `-d/--delay`: Delay between requests (default: 0.3s, slower for retries)
+
+**Purpose:** Handles transient failures in image fetching
+
+### 5. fetch_by_ids_parallel.py
+Original parallel scraper that fetches spot data by ID.
 
 **Usage:**
 ```bash
@@ -38,8 +95,8 @@ python3 fetch_by_ids_parallel.py -i missing_ids.txt -o calisthenics_spots.json
 - Progress is saved periodically to avoid data loss
 - Rate limiting via per-worker delays
 
-### view_spots.py
-Offline viewer for browsing downloaded spot data without internet.
+### 6. view_spots.py
+Offline viewer for browsing downloaded spot data.
 
 **Usage:**
 ```bash
@@ -104,18 +161,47 @@ The `fetch_by_ids_parallel.py` script:
 - Returns 'timeout' or 'error' strings for error cases
 - Tracks statistics: found, not_found, errors
 
+## Data Collection Workflow
+
+The typical data collection workflow is:
+
+1. **Initial fetch:** Run `fetch_all_spots.py` to get all spots from API
+2. **Enhance details:** Run `enhance_spot_details.py` to scrape individual pages for coordinates, equipment, etc.
+3. **Add images:** Run `fetch_images.py` to extract image URLs
+4. **Retry failures:** Run `retry_failed_images.py` to handle any transient failures
+
+All scripts automatically:
+- Load existing data to avoid duplicates
+- Skip already-processed spots
+- Save progress periodically
+- Can be interrupted and resumed
+
 ## Key Technical Patterns
 
 1. **Parallel Processing**: Uses ThreadPoolExecutor with configurable worker count for efficient bulk fetching
-2. **Thread Safety**: All shared state access is protected by locks
-3. **Progress Tracking**: Real-time progress with ETA calculations and periodic saves
-4. **Rate Limiting**: Per-worker delays to be respectful to the server (effective rate = workers/delay)
-5. **Resumable Operations**: Checks existing data to avoid re-fetching, allows starting from specific index
-6. **Geographic Search**: Haversine formula for accurate distance calculations between coordinates
+2. **Thread Safety**: All shared state access is protected by locks (stats_lock, save_lock)
+3. **Session Management**: Each worker thread gets its own requests.Session initialized with base URL
+4. **Progress Tracking**: Real-time progress with ETA calculations and periodic saves
+5. **Rate Limiting**: Per-worker delays to be respectful to the server (effective rate = workers/delay)
+6. **Resumable Operations**: Checks existing data to avoid re-fetching, allows starting from specific index
+7. **Geographic Search**: Haversine formula for accurate distance calculations between coordinates
+8. **Error Handling**: Returns 'timeout', 'error', or None for failures; tracks statistics separately
 
 ## Files
 
-- `calisthenics_spots.json`: Downloaded spot data (not in version control, ~630KB)
+### Scripts
+- `fetch_all_spots.py`: Initial API fetch for all spots
+- `enhance_spot_details.py`: Scrape individual pages for details
+- `fetch_images.py`: Extract image URLs from spot pages
+- `retry_failed_images.py`: Retry failed image fetches
+- `fetch_by_ids_parallel.py`: Original ID-based parallel scraper
+- `view_spots.py`: Offline viewer with search capabilities
+
+### Data Files
+- `calisthenics_parks_final.json`: Complete spot data with all details
+- `calisthenics_parks_spots.json`: Intermediate data file
 - `missing_ids.txt`: List of spot IDs to fetch (~158KB)
+
+### Configuration
 - `requirements.txt`: Python dependencies (requests, beautifulsoup4)
 - `.venv/`: Python virtual environment
